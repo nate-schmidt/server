@@ -818,4 +818,100 @@ class ShareControllerTest extends \Test\TestCase {
 
 		$this->shareController->showShare();
 	}
+
+	/**
+	 * Test view-only functionality for files with download disabled
+	 */
+	public function testViewOnlyFunctionality() {
+		$config = $this->createMock(IConfig::class);
+		$config->expects($this->once())
+			->method('getSystemValue')
+			->with('allowed_view_extensions', $this->isType('array'))
+			->willReturn(['jpg', 'png', 'pdf', 'txt']);
+
+		$share = $this->createMock(IShare::class);
+		$share->expects($this->once())
+			->method('getHideDownload')
+			->willReturn(true);
+
+		$file = $this->createMock(File::class);
+		$file->expects($this->once())
+			->method('getName')
+			->willReturn('test.jpg');
+
+		$share->expects($this->once())
+			->method('getNode')
+			->willReturn($file);
+
+		$templateProvider = new DefaultPublicShareTemplateProvider(
+			$this->createMock(IUserManager::class),
+			$this->createMock(IAccountManager::class),
+			$this->createMock(IPreview::class),
+			$this->createMock(FederatedShareProvider::class),
+			$this->createMock(IURLGenerator::class),
+			$this->createMock(IEventDispatcher::class),
+			$this->createMock(IL10N::class),
+			$this->createMock(Defaults::class),
+			$config,
+			$this->createMock(IRequest::class),
+			$this->createMock(IInitialState::class),
+			$this->createMock(IAppConfig::class)
+		);
+
+		// Use reflection to test the private canViewOnly method
+		$reflection = new \ReflectionClass($templateProvider);
+		$method = $reflection->getMethod('canViewOnly');
+		$method->setAccessible(true);
+
+		$result = $method->invoke($templateProvider, $share);
+		$this->assertTrue($result);
+	}
+
+	/**
+	 * Test view-only functionality rejects unsupported file types
+	 */
+	public function testViewOnlyFunctionalityRejectsUnsupportedTypes() {
+		$config = $this->createMock(IConfig::class);
+		$config->expects($this->once())
+			->method('getSystemValue')
+			->with('allowed_view_extensions', $this->isType('array'))
+			->willReturn(['jpg', 'png', 'pdf', 'txt']);
+
+		$share = $this->createMock(IShare::class);
+		$share->expects($this->once())
+			->method('getHideDownload')
+			->willReturn(true);
+
+		$file = $this->createMock(File::class);
+		$file->expects($this->once())
+			->method('getName')
+			->willReturn('test.exe');
+
+		$share->expects($this->once())
+			->method('getNode')
+			->willReturn($file);
+
+		$templateProvider = new DefaultPublicShareTemplateProvider(
+			$this->createMock(IUserManager::class),
+			$this->createMock(IAccountManager::class),
+			$this->createMock(IPreview::class),
+			$this->createMock(FederatedShareProvider::class),
+			$this->createMock(IURLGenerator::class),
+			$this->createMock(IEventDispatcher::class),
+			$this->createMock(IL10N::class),
+			$this->createMock(Defaults::class),
+			$config,
+			$this->createMock(IRequest::class),
+			$this->createMock(IInitialState::class),
+			$this->createMock(IAppConfig::class)
+		);
+
+		// Use reflection to test the private canViewOnly method
+		$reflection = new \ReflectionClass($templateProvider);
+		$method = $reflection->getMethod('canViewOnly');
+		$method->setAccessible(true);
+
+		$result = $method->invoke($templateProvider, $share);
+		$this->assertFalse($result);
+	}
 }

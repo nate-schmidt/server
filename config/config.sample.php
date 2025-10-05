@@ -36,6 +36,19 @@ $CONFIG = [
  * for your Nextcloud server to operate.
  */
 
+/**
+ * Allowed file extensions for view-only sharing
+ * 
+ * When a share has download permission disabled, users can still view supported
+ * file types in the browser without being able to download them. This setting
+ * controls which file extensions are allowed for view-only access.
+ * 
+ * Default: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff', 'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv', 'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']
+ * 
+ * @see CONFIG_INDEX
+ */
+'allowed_view_extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff', 'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv', 'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'],
+
 
 /**
  * This is a unique identifier for your Nextcloud installation, created

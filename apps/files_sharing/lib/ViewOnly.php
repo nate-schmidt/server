@@ -11,6 +11,7 @@ use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
+use OCP\IConfig;
 
 /**
  * Handles restricting for download of files
@@ -19,6 +20,7 @@ class ViewOnly {
 
 	public function __construct(
 		private Folder $userFolder,
+		private IConfig $config,
 	) {
 	}
 
@@ -93,6 +95,32 @@ class ViewOnly {
 		$attributes = $share->getAttributes();
 		$canDownload = $attributes?->getAttribute('permissions', 'download');
 
-		return $canDownload !== false;
+		if ($canDownload === false) {
+			// Check if this file type is allowed for view-only access
+			return $this->isAllowedForViewOnly($fileInfo);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Check if a file is allowed for view-only access based on its extension
+	 *
+	 * @param Node $fileInfo
+	 * @return bool
+	 */
+	private function isAllowedForViewOnly(Node $fileInfo): bool {
+		// Get allowed view extensions from config
+		$allowedExtensions = $this->config->getSystemValue('allowed_view_extensions', [
+			'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff',
+			'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv',
+			'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'
+		]);
+
+		// Check if file extension is allowed for view-only
+		$fileName = $fileInfo->getName();
+		$extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+		
+		return in_array($extension, $allowedExtensions, true);
 	}
 }

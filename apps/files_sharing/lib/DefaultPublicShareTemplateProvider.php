@@ -149,12 +149,26 @@ class DefaultPublicShareTemplateProvider implements IPublicShareTemplateProvider
 
 		// Create the header action menu
 		$headerActions = [];
-		if ($view !== 'public-file-drop' && !$share->getHideDownload()) {
+		$canDownload = !$share->getHideDownload();
+		$canViewOnly = $this->canViewOnly($share);
+		
+		if ($view !== 'public-file-drop' && ($canDownload || $canViewOnly)) {
 			// The download URL is used for the "download" header action as well as in some cases for the direct link
 			$downloadUrl = $this->urlGenerator->getAbsoluteURL('/public.php/dav/files/' . $token . '/?accept=zip');
 
 			// If not a file drop, then add the download header action
-			$headerActions[] = new SimpleMenuAction('download', $this->l10n->t('Download'), 'icon-download', $downloadUrl, 0, (string)$shareNode->getSize());
+			if ($canDownload) {
+				$headerActions[] = new SimpleMenuAction('download', $this->l10n->t('Download'), 'icon-download', $downloadUrl, 0, (string)$shareNode->getSize());
+			} elseif ($canViewOnly) {
+				// For view-only files, add a "View" action instead of download
+				$viewUrl = $this->urlGenerator->linkToRouteAbsolute('files_sharing.PublicPreview.getPreview', [
+					'token' => $token,
+					'x' => -1,
+					'y' => -1,
+					'a' => true,
+				]);
+				$headerActions[] = new SimpleMenuAction('view', $this->l10n->t('View'), 'icon-view', $viewUrl, 0, (string)$shareNode->getSize());
+			}
 
 			// If remote sharing is enabled also add the remote share action to the menu
 			if ($this->federatedShareProvider->isOutgoingServer2serverShareEnabled()) {
@@ -176,9 +190,19 @@ class DefaultPublicShareTemplateProvider implements IPublicShareTemplateProvider
 		if ($shareNode->getMimePart() === 'image') {
 			// If this is a file and especially an image directly point to the image preview
 			$directLink = $this->urlGenerator->linkToRouteAbsolute('files_sharing.publicpreview.directLink', ['token' => $token]);
-		} elseif (($share->getPermissions() & Constants::PERMISSION_READ) && !$share->getHideDownload()) {
-			// Can read and no download restriction, so just download it
-			$directLink = $downloadUrl ?? $shareUrl;
+		} elseif (($share->getPermissions() & Constants::PERMISSION_READ) && ($canDownload || $canViewOnly)) {
+			// Can read and either can download or view-only, so provide appropriate link
+			if ($canDownload) {
+				$directLink = $downloadUrl ?? $shareUrl;
+			} else {
+				// For view-only files, use preview URL
+				$directLink = $this->urlGenerator->linkToRouteAbsolute('files_sharing.PublicPreview.getPreview', [
+					'token' => $token,
+					'x' => -1,
+					'y' => -1,
+					'a' => true,
+				]);
+			}
 		}
 		$headerActions[] = new LinkMenuAction($this->l10n->t('Direct link'), 'icon-public', $directLink);
 		$response->setHeaderActions($headerActions);
@@ -257,5 +281,32 @@ class DefaultPublicShareTemplateProvider implements IPublicShareTemplateProvider
 		Util::addHeader('meta', ['property' => 'twitter:description', 'content' => $description]);
 		Util::addHeader('meta', ['property' => 'twitter:card', 'content' => $hasImagePreview ? 'summary_large_image' : 'summary']);
 		Util::addHeader('meta', ['property' => 'twitter:image', 'content' => $ogPreview]);
+	}
+
+	/**
+	 * Check if a share can be viewed in view-only mode (when download is disabled)
+	 *
+	 * @param IShare $share
+	 * @return bool
+	 */
+	private function canViewOnly(IShare $share): bool {
+		// If download is not hidden, then it can be viewed normally
+		if (!$share->getHideDownload()) {
+			return true;
+		}
+
+		// Get allowed view extensions from config
+		$allowedExtensions = $this->config->getSystemValue('allowed_view_extensions', [
+			'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff',
+			'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv',
+			'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'
+		]);
+
+		// Check if file extension is allowed for view-only
+		$shareNode = $share->getNode();
+		$fileName = $shareNode->getName();
+		$extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+		
+		return in_array($extension, $allowedExtensions, true);
 	}
 }

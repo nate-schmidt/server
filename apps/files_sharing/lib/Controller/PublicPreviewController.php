@@ -16,6 +16,7 @@ use OCP\AppFramework\PublicShareController;
 use OCP\Constants;
 use OCP\Files\Folder;
 use OCP\Files\NotFoundException;
+use OCP\IConfig;
 use OCP\IPreview;
 use OCP\IRequest;
 use OCP\ISession;
@@ -36,6 +37,7 @@ class PublicPreviewController extends PublicShareController {
 		ISession $session,
 		private IPreview $previewManager,
 		private IMimeIconProvider $mimeIconProvider,
+		private IConfig $config,
 	) {
 		parent::__construct($appName, $request, $session);
 	}
@@ -113,8 +115,11 @@ class PublicPreviewController extends PublicShareController {
 			// Only cache for 15 minutes on public preview requests to quickly remove from cache
 			$cacheForSeconds = 15 * 60;
 		} elseif ($downloadForbidden) {
-			// This is not a public share preview so we only allow a preview if download permissions are granted
-			return new DataResponse([], Http::STATUS_FORBIDDEN);
+			// Check if this file type is allowed for view-only access
+			if (!$this->isAllowedForViewOnly($share->getNode())) {
+				// This is not a public share preview so we only allow a preview if download permissions are granted
+				return new DataResponse([], Http::STATUS_FORBIDDEN);
+			}
 		}
 
 		try {
@@ -183,7 +188,10 @@ class PublicPreviewController extends PublicShareController {
 
 		$attributes = $share->getAttributes();
 		if ($attributes !== null && $attributes->getAttribute('permissions', 'download') === false) {
-			return new DataResponse([], Http::STATUS_FORBIDDEN);
+			// Check if this file type is allowed for view-only access
+			if (!$this->isAllowedForViewOnly($share->getNode())) {
+				return new DataResponse([], Http::STATUS_FORBIDDEN);
+			}
 		}
 
 		try {
@@ -202,5 +210,26 @@ class PublicPreviewController extends PublicShareController {
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse([], Http::STATUS_BAD_REQUEST);
 		}
+	}
+
+	/**
+	 * Check if a file is allowed for view-only access based on its extension
+	 *
+	 * @param \OCP\Files\Node $node
+	 * @return bool
+	 */
+	private function isAllowedForViewOnly(\OCP\Files\Node $node): bool {
+		// Get allowed view extensions from config
+		$allowedExtensions = $this->config->getSystemValue('allowed_view_extensions', [
+			'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff',
+			'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv',
+			'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'
+		]);
+
+		// Check if file extension is allowed for view-only
+		$fileName = $node->getName();
+		$extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+		
+		return in_array($extension, $allowedExtensions, true);
 	}
 }

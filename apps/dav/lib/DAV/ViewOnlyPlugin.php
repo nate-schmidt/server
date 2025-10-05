@@ -14,6 +14,7 @@ use OCA\Files_Versions\Sabre\VersionFile;
 use OCP\Files\Folder;
 use OCP\Files\NotFoundException;
 use OCP\Files\Storage\ISharedStorage;
+use OCP\IConfig;
 use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\Server;
 use Sabre\DAV\ServerPlugin;
@@ -27,6 +28,7 @@ class ViewOnlyPlugin extends ServerPlugin {
 
 	public function __construct(
 		private ?Folder $userFolder,
+		private IConfig $config,
 	) {
 	}
 
@@ -96,6 +98,10 @@ class ViewOnlyPlugin extends ServerPlugin {
 			// Check if read-only and on whether permission can download is both set and disabled.
 			$canDownload = $attributes->getAttribute('permissions', 'download');
 			if ($canDownload !== null && !$canDownload) {
+				// Check if this is a view-only request for an allowed file type
+				if ($this->isViewOnlyRequest($request, $node)) {
+					return true; // Allow view-only access
+				}
 				throw new Forbidden('Access to this shared resource has been denied because its download permission is disabled.');
 			}
 		} catch (NotFound $e) {
@@ -103,5 +109,36 @@ class ViewOnlyPlugin extends ServerPlugin {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Check if this is a view-only request for an allowed file type
+	 *
+	 * @param RequestInterface $request
+	 * @param \OCP\Files\Node $node
+	 * @return bool
+	 */
+	private function isViewOnlyRequest(RequestInterface $request, \OCP\Files\Node $node): bool {
+		// Check if this is a preview request
+		$userAgent = $request->getHeader('User-Agent') ?? '';
+		$isPreviewRequest = strpos($userAgent, 'Nextcloud-Preview') !== false || 
+			$request->getHeader('X-NC-Preview') === 'true';
+
+		if (!$isPreviewRequest) {
+			return false;
+		}
+
+		// Get allowed view extensions from config
+		$allowedExtensions = $this->config->getSystemValue('allowed_view_extensions', [
+			'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff',
+			'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv',
+			'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'
+		]);
+
+		// Check if file extension is allowed for view-only
+		$fileName = $node->getName();
+		$extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+		
+		return in_array($extension, $allowedExtensions, true);
 	}
 }

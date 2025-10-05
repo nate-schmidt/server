@@ -400,7 +400,28 @@ export default class Share {
 		const hasDisabledDownload = (attribute) => {
 			return attribute.scope === 'permissions' && attribute.key === 'download' && attribute.value === false
 		}
-		return this.attributes.some(hasDisabledDownload)
+		return !this.attributes.some(hasDisabledDownload)
+	}
+
+	/**
+	 * Can this file be viewed in view-only mode (when download is disabled)
+	 */
+	get canViewOnly(): boolean {
+		if (this.hasDownloadPermission) {
+			return true // Can download, so can view
+		}
+
+		// Check if file extension is allowed for view-only
+		const allowedExtensions = [
+			'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff',
+			'mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv',
+			'pdf', 'txt', 'md', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'
+		]
+
+		const fileName = this.path.split('/').pop() || ''
+		const extension = fileName.split('.').pop()?.toLowerCase() || ''
+		
+		return allowedExtensions.includes(extension)
 	}
 
 	/**

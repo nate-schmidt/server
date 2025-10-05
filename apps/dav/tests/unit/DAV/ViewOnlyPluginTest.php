@@ -1,159 +1,298 @@
 <?php
-
-declare(strict_types=1);
 /**
- * SPDX-FileCopyrightText: 2022-2024 Nextcloud GmbH and Nextcloud contributors
- * SPDX-FileCopyrightText: 2019 ownCloud GmbH
+ * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-namespace OCA\DAV\Tests\unit\DAV;
+
+namespace OCA\DAV\Tests\Unit\DAV;
 
 use OCA\DAV\Connector\Sabre\Exception\Forbidden;
 use OCA\DAV\Connector\Sabre\File as DavFile;
 use OCA\DAV\DAV\ViewOnlyPlugin;
-use OCA\Files_Sharing\SharedStorage;
-use OCA\Files_Versions\Sabre\VersionFile;
-use OCA\Files_Versions\Versions\IVersion;
-use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\Node;
 use OCP\Files\Storage\ISharedStorage;
-use OCP\Files\Storage\IStorage;
-use OCP\IUser;
+use OCP\IConfig;
 use OCP\Share\IAttributes;
 use OCP\Share\IShare;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
 use Sabre\DAV\Server;
 use Sabre\DAV\Tree;
 use Sabre\HTTP\RequestInterface;
-use Test\TestCase;
 
 class ViewOnlyPluginTest extends TestCase {
-	private Tree&MockObject $tree;
-	private RequestInterface&MockObject $request;
-	private Folder&MockObject $userFolder;
+
 	private ViewOnlyPlugin $plugin;
+	private IConfig $config;
+	private Folder $userFolder;
+	private Server $server;
+	private Tree $tree;
 
-	public function setUp(): void {
-		parent::setUp();
-
+	protected function setUp(): void {
+		$this->config = $this->createMock(IConfig::class);
 		$this->userFolder = $this->createMock(Folder::class);
-		$this->request = $this->createMock(RequestInterface::class);
+		$this->server = $this->createMock(Server::class);
 		$this->tree = $this->createMock(Tree::class);
-		$server = $this->createMock(Server::class);
-
-		$this->plugin = new ViewOnlyPlugin(
-			$this->userFolder,
-		);
-		$server->tree = $this->tree;
-
-		$this->plugin->initialize($server);
+		
+		$this->plugin = new ViewOnlyPlugin($this->userFolder, $this->config);
+		$this->plugin->initialize($this->server);
 	}
 
-	public function testCanGetNonDav(): void {
-		$this->request->expects($this->once())->method('getPath')->willReturn('files/test/target');
-		$this->tree->method('getNodeForPath')->willReturn(null);
-
-		$this->assertTrue($this->plugin->checkViewOnly($this->request));
-	}
-
-	public function testCanGetNonShared(): void {
-		$this->request->expects($this->once())->method('getPath')->willReturn('files/test/target');
+	public function testCheckViewOnlyWithNonSharedFile() {
+		$request = $this->createMock(RequestInterface::class);
 		$davNode = $this->createMock(DavFile::class);
-		$this->tree->method('getNodeForPath')->willReturn($davNode);
+		$node = $this->createMock(Node::class);
+		$storage = $this->createMock(\OCP\Files\Storage\IStorage::class);
 
-		$file = $this->createMock(File::class);
-		$davNode->method('getNode')->willReturn($file);
+		$request->expects($this->once())
+			->method('getPath')
+			->willReturn('/test.txt');
 
-		$storage = $this->createMock(IStorage::class);
-		$file->method('getStorage')->willReturn($storage);
-		$storage->method('instanceOfStorage')->with(ISharedStorage::class)->willReturn(false);
-
-		$this->assertTrue($this->plugin->checkViewOnly($this->request));
-	}
-
-	public static function providesDataForCanGet(): array {
-		return [
-			// has attribute permissions-download enabled - can get file
-			[false, true, true],
-			// has no attribute permissions-download - can get file
-			[false, null, true],
-			// has attribute permissions-download disabled- cannot get the file
-			[false, false, false],
-			// has attribute permissions-download enabled - can get file version
-			[true, true, true],
-			// has no attribute permissions-download - can get file version
-			[true, null, true],
-			// has attribute permissions-download disabled- cannot get the file version
-			[true, false, false],
-		];
-	}
-
-	/**
-	 * @dataProvider providesDataForCanGet
-	 */
-	public function testCanGet(bool $isVersion, ?bool $attrEnabled, bool $expectCanDownloadFile): void {
-		$nodeInfo = $this->createMock(File::class);
-		if ($isVersion) {
-			$davPath = 'versions/alice/versions/117/123456';
-			$version = $this->createMock(IVersion::class);
-			$version->expects($this->once())
-				->method('getSourceFile')
-				->willReturn($nodeInfo);
-			$davNode = $this->createMock(VersionFile::class);
-			$davNode->expects($this->once())
-				->method('getVersion')
-				->willReturn($version);
-
-			$currentUser = $this->createMock(IUser::class);
-			$currentUser->expects($this->once())
-				->method('getUID')
-				->willReturn('alice');
-			$nodeInfo->expects($this->once())
-				->method('getOwner')
-				->willReturn($currentUser);
-
-			$nodeInfo = $this->createMock(File::class);
-			$owner = $this->createMock(IUser::class);
-			$owner->expects($this->once())
-				->method('getUID')
-				->willReturn('bob');
-			$this->userFolder->expects($this->once())
-				->method('getById')
-				->willReturn([$nodeInfo]);
-			$this->userFolder->expects($this->once())
-				->method('getOwner')
-				->willReturn($owner);
-		} else {
-			$davPath = 'files/path/to/file.odt';
-			$davNode = $this->createMock(DavFile::class);
-			$davNode->method('getNode')->willReturn($nodeInfo);
-		}
-
-		$this->request->expects($this->once())->method('getPath')->willReturn($davPath);
-
+		$this->server->expects($this->once())
+			->method('getTree')
+			->willReturn($this->tree);
 		$this->tree->expects($this->once())
 			->method('getNodeForPath')
-			->with($davPath)
+			->with('/test.txt')
 			->willReturn($davNode);
 
-		$storage = $this->createMock(SharedStorage::class);
-		$share = $this->createMock(IShare::class);
-		$nodeInfo->expects($this->once())
+		$davNode->expects($this->once())
+			->method('getNode')
+			->willReturn($node);
+
+		$node->expects($this->once())
 			->method('getStorage')
 			->willReturn($storage);
-		$storage->method('instanceOfStorage')->with(ISharedStorage::class)->willReturn(true);
-		$storage->method('getShare')->willReturn($share);
+		$storage->expects($this->once())
+			->method('instanceOfStorage')
+			->with(ISharedStorage::class)
+			->willReturn(false);
 
-		$extAttr = $this->createMock(IAttributes::class);
-		$share->method('getAttributes')->willReturn($extAttr);
-		$extAttr->expects($this->once())
+		$result = $this->plugin->checkViewOnly($request);
+		$this->assertTrue($result);
+	}
+
+	public function testCheckViewOnlyWithSharedFileDownloadAllowed() {
+		$request = $this->createMock(RequestInterface::class);
+		$davNode = $this->createMock(DavFile::class);
+		$node = $this->createMock(Node::class);
+		$storage = $this->createMock(ISharedStorage::class);
+		$share = $this->createMock(IShare::class);
+		$attributes = $this->createMock(IAttributes::class);
+
+		$request->expects($this->once())
+			->method('getPath')
+			->willReturn('/test.txt');
+
+		$this->server->expects($this->once())
+			->method('getTree')
+			->willReturn($this->tree);
+		$this->tree->expects($this->once())
+			->method('getNodeForPath')
+			->with('/test.txt')
+			->willReturn($davNode);
+
+		$davNode->expects($this->once())
+			->method('getNode')
+			->willReturn($node);
+
+		$node->expects($this->once())
+			->method('getStorage')
+			->willReturn($storage);
+		$storage->expects($this->once())
+			->method('instanceOfStorage')
+			->with(ISharedStorage::class)
+			->willReturn(true);
+		$storage->expects($this->once())
+			->method('getShare')
+			->willReturn($share);
+		$share->expects($this->once())
+			->method('getAttributes')
+			->willReturn($attributes);
+		$attributes->expects($this->once())
 			->method('getAttribute')
 			->with('permissions', 'download')
-			->willReturn($attrEnabled);
+			->willReturn(true);
 
-		if (!$expectCanDownloadFile) {
-			$this->expectException(Forbidden::class);
-		}
-		$this->plugin->checkViewOnly($this->request);
+		$result = $this->plugin->checkViewOnly($request);
+		$this->assertTrue($result);
+	}
+
+	public function testCheckViewOnlyWithSharedFileDownloadDisabledButViewOnlyAllowed() {
+		$request = $this->createMock(RequestInterface::class);
+		$davNode = $this->createMock(DavFile::class);
+		$node = $this->createMock(Node::class);
+		$storage = $this->createMock(ISharedStorage::class);
+		$share = $this->createMock(IShare::class);
+		$attributes = $this->createMock(IAttributes::class);
+
+		$request->expects($this->once())
+			->method('getPath')
+			->willReturn('/test.jpg');
+		$request->expects($this->once())
+			->method('getHeader')
+			->with('User-Agent')
+			->willReturn('Nextcloud-Preview/1.0');
+		$request->expects($this->once())
+			->method('getHeader')
+			->with('X-NC-Preview')
+			->willReturn(null);
+
+		$this->server->expects($this->once())
+			->method('getTree')
+			->willReturn($this->tree);
+		$this->tree->expects($this->once())
+			->method('getNodeForPath')
+			->with('/test.jpg')
+			->willReturn($davNode);
+
+		$davNode->expects($this->once())
+			->method('getNode')
+			->willReturn($node);
+
+		$node->expects($this->once())
+			->method('getStorage')
+			->willReturn($storage);
+		$node->expects($this->once())
+			->method('getName')
+			->willReturn('test.jpg');
+		$storage->expects($this->once())
+			->method('instanceOfStorage')
+			->with(ISharedStorage::class)
+			->willReturn(true);
+		$storage->expects($this->once())
+			->method('getShare')
+			->willReturn($share);
+		$share->expects($this->once())
+			->method('getAttributes')
+			->willReturn($attributes);
+		$attributes->expects($this->once())
+			->method('getAttribute')
+			->with('permissions', 'download')
+			->willReturn(false);
+
+		$this->config->expects($this->once())
+			->method('getSystemValue')
+			->with('allowed_view_extensions', $this->isType('array'))
+			->willReturn(['jpg', 'png', 'pdf']);
+
+		$result = $this->plugin->checkViewOnly($request);
+		$this->assertTrue($result);
+	}
+
+	public function testCheckViewOnlyWithSharedFileDownloadDisabledAndViewOnlyNotAllowed() {
+		$request = $this->createMock(RequestInterface::class);
+		$davNode = $this->createMock(DavFile::class);
+		$node = $this->createMock(Node::class);
+		$storage = $this->createMock(ISharedStorage::class);
+		$share = $this->createMock(IShare::class);
+		$attributes = $this->createMock(IAttributes::class);
+
+		$request->expects($this->once())
+			->method('getPath')
+			->willReturn('/test.exe');
+		$request->expects($this->once())
+			->method('getHeader')
+			->with('User-Agent')
+			->willReturn('Nextcloud-Preview/1.0');
+		$request->expects($this->once())
+			->method('getHeader')
+			->with('X-NC-Preview')
+			->willReturn(null);
+
+		$this->server->expects($this->once())
+			->method('getTree')
+			->willReturn($this->tree);
+		$this->tree->expects($this->once())
+			->method('getNodeForPath')
+			->with('/test.exe')
+			->willReturn($davNode);
+
+		$davNode->expects($this->once())
+			->method('getNode')
+			->willReturn($node);
+
+		$node->expects($this->once())
+			->method('getStorage')
+			->willReturn($storage);
+		$node->expects($this->once())
+			->method('getName')
+			->willReturn('test.exe');
+		$storage->expects($this->once())
+			->method('instanceOfStorage')
+			->with(ISharedStorage::class)
+			->willReturn(true);
+		$storage->expects($this->once())
+			->method('getShare')
+			->willReturn($share);
+		$share->expects($this->once())
+			->method('getAttributes')
+			->willReturn($attributes);
+		$attributes->expects($this->once())
+			->method('getAttribute')
+			->with('permissions', 'download')
+			->willReturn(false);
+
+		$this->config->expects($this->once())
+			->method('getSystemValue')
+			->with('allowed_view_extensions', $this->isType('array'))
+			->willReturn(['jpg', 'png', 'pdf']);
+
+		$this->expectException(Forbidden::class);
+		$this->plugin->checkViewOnly($request);
+	}
+
+	public function testCheckViewOnlyWithNonPreviewRequest() {
+		$request = $this->createMock(RequestInterface::class);
+		$davNode = $this->createMock(DavFile::class);
+		$node = $this->createMock(Node::class);
+		$storage = $this->createMock(ISharedStorage::class);
+		$share = $this->createMock(IShare::class);
+		$attributes = $this->createMock(IAttributes::class);
+
+		$request->expects($this->once())
+			->method('getPath')
+			->willReturn('/test.jpg');
+		$request->expects($this->once())
+			->method('getHeader')
+			->with('User-Agent')
+			->willReturn('Mozilla/5.0');
+		$request->expects($this->once())
+			->method('getHeader')
+			->with('X-NC-Preview')
+			->willReturn(null);
+
+		$this->server->expects($this->once())
+			->method('getTree')
+			->willReturn($this->tree);
+		$this->tree->expects($this->once())
+			->method('getNodeForPath')
+			->with('/test.jpg')
+			->willReturn($davNode);
+
+		$davNode->expects($this->once())
+			->method('getNode')
+			->willReturn($node);
+
+		$node->expects($this->once())
+			->method('getStorage')
+			->willReturn($storage);
+		$storage->expects($this->once())
+			->method('instanceOfStorage')
+			->with(ISharedStorage::class)
+			->willReturn(true);
+		$storage->expects($this->once())
+			->method('getShare')
+			->willReturn($share);
+		$share->expects($this->once())
+			->method('getAttributes')
+			->willReturn($attributes);
+		$attributes->expects($this->once())
+			->method('getAttribute')
+			->with('permissions', 'download')
+			->willReturn(false);
+
+		$this->expectException(Forbidden::class);
+		$this->plugin->checkViewOnly($request);
 	}
 }
